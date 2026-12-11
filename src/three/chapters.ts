@@ -71,7 +71,7 @@ export const MOTION_MANIFEST: MotionClipSpec[] = [
   { key: 'walk', file: 'walk.fbx', playback: 'loop', fallback: 'idle' },
   { key: 'jump', file: 'jump.fbx', playback: 'scrub', fallback: 'flip' },
   { key: 'sitting', file: 'sitting.fbx', playback: 'loop', fallback: 'idle' },
-  { key: 'talking', file: 'talking.fbx', playback: 'loop', fallback: 'sitting' },
+  { key: 'talking', file: 'talking.json', playback: 'loop', fallback: 'sitting' },
   { key: 'wave', file: 'wave.fbx', playback: 'once', repeatCount: 4, fallback: 'idle' },
   { key: 'flip', playback: 'once', repeatCount: 1, fallback: 'idle' }, // Built into salem.glb
 ]

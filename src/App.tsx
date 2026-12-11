@@ -3,6 +3,7 @@ import Lenis from 'lenis'
 import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { AnimatePresence, motion } from 'framer-motion'
+import { Analytics } from '@vercel/analytics/react'
 import type { ProjectCaseStudy } from './data/portfolio'
 import { GridLines } from './components/GridLines'
 import { CustomCursor } from './components/CustomCursor'
@@ -221,6 +222,7 @@ export function App() {
       </main>
 
       <FooterSection onNavigate={scrollToSection} />
+      <Analytics />
     </div>
   )
 }

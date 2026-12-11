@@ -124,17 +124,55 @@ function createProceduralFallbackClip(
 }
 
 export async function loadStageAssets(
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  onBackgroundClip?: (key: string, clip: THREE.AnimationClip) => void
 ): Promise<LoadedStageAssets> {
   const manager = new THREE.LoadingManager()
   manager.onProgress = (_url, loaded, total) => {
     if (total > 0 && onProgress) {
-      onProgress(Math.min(100, Math.round((loaded / total) * 100)))
+      onProgress(Math.min(98, Math.round((loaded / total) * 100)))
     }
   }
 
   const gltfLoader = new GLTFLoader(manager)
   const fbxLoader = new FBXLoader(manager)
+  const bgGltfLoader = new GLTFLoader()
+  const bgFbxLoader = new FBXLoader()
+
+  const loadExternalClip = async (
+    spec: MotionClipSpec,
+    bones: Map<string, THREE.Bone>,
+    hipsRestY: number,
+    useCriticalManager: boolean
+  ): Promise<THREE.AnimationClip | null> => {
+    if (!spec.file) return null
+    const url = `/models/animations/${spec.file}`
+    try {
+      let rawClip: THREE.AnimationClip | undefined
+      const lower = url.toLowerCase()
+      if (lower.endsWith('.json')) {
+        const res = await fetch(url)
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const json = await res.json()
+        rawClip = THREE.AnimationClip.parse(json)
+      } else if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
+        const gltf = await (useCriticalManager ? gltfLoader : bgGltfLoader).loadAsync(url)
+        rawClip = gltf.animations[0]
+      } else {
+        const fbxGroup = await (useCriticalManager ? fbxLoader : bgFbxLoader).loadAsync(url)
+        rawClip = fbxGroup.animations[0]
+      }
+
+      if (!rawClip) {
+        console.warn(`[Stage] Clip file "${url}" contained no animations; using fallback.`)
+        return null
+      }
+      return retargetMixamoClip(rawClip, spec, bones, hipsRestY)
+    } catch (err) {
+      console.warn(`[Stage] Missing or unreadable clip "${url}", falling back.`, err)
+      return null
+    }
+  }
 
   // 1. Load Salem's Avaturn GLB once
   const avatarGltf = await gltfLoader.loadAsync('/models/salem.glb')
@@ -188,52 +226,33 @@ export async function loadStageAssets(
     clips.set('flip', rawFlip)
   }
 
-  // 2. Load all external motion clips in parallel (.fbx or .glb)
-  await Promise.all(
-    MOTION_MANIFEST.filter((spec) => Boolean(spec.file)).map(async (spec) => {
-      const url = `/models/animations/${spec.file}`
-      try {
-        let rawClip: THREE.AnimationClip | undefined
-        if (url.toLowerCase().endsWith('.glb') || url.toLowerCase().endsWith('.gltf')) {
-          const gltf = await gltfLoader.loadAsync(url)
-          rawClip = gltf.animations[0]
-        } else {
-          const fbxGroup = await fbxLoader.loadAsync(url)
-          rawClip = fbxGroup.animations[0]
-        }
+  // 2. Critical Path ONLY: load Hero clip (`typing`) first so the page opens ~3x faster!
+  const criticalSpec = MOTION_MANIFEST.find((s) => s.key === 'typing')
+  if (criticalSpec) {
+    const typingClip = await loadExternalClip(criticalSpec, bones, hipsRestY, true)
+    if (typingClip) clips.set('typing', typingClip)
+  }
 
-        if (!rawClip) {
-          console.warn(`[Stage] Clip file "${url}" contained no animations; will use fallback.`)
-          return
-        }
-
-        const retargeted = retargetMixamoClip(rawClip, spec, bones, hipsRestY)
-        clips.set(spec.key, retargeted)
-      } catch (err) {
-        console.warn(`[Stage] Missing or unreadable clip "${url}", falling back.`, err)
-      }
-    })
-  )
-
-  // 3. Resolve fallbacks for any missing clips so every chapter is guaranteed a valid clip
+  // Ensure every chapter has an immediate fallback clip before background clips arrive
   for (const spec of MOTION_MANIFEST) {
     if (!clips.has(spec.key)) {
-      const fb = spec.fallback ? clips.get(spec.fallback) : undefined
-      if (fb) {
-        const alias = fb.clone()
-        alias.name = spec.key
-        clips.set(spec.key, alias)
-      } else if (clips.has('idle')) {
-        const alias = clips.get('idle')!.clone()
-        alias.name = spec.key
-        clips.set(spec.key, alias)
-      } else {
-        clips.set(spec.key, createProceduralFallbackClip(spec.key, restQuats, hipsRestY))
-      }
+      clips.set(spec.key, createProceduralFallbackClip(spec.key, restQuats, hipsRestY))
     }
   }
 
   onProgress?.(100)
+
+  // 3. Stream remaining motion clips in parallel in the background (zero preloader delay!)
+  const bgSpecs = MOTION_MANIFEST.filter((spec) => Boolean(spec.file) && spec.key !== 'typing')
+  void Promise.all(
+    bgSpecs.map(async (spec) => {
+      const clip = await loadExternalClip(spec, bones, hipsRestY, false)
+      if (clip) {
+        clips.set(spec.key, clip)
+        onBackgroundClip?.(spec.key, clip)
+      }
+    })
+  )
 
   return {
     avatarRoot,

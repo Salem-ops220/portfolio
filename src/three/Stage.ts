@@ -244,7 +244,25 @@ export class Stage {
 
   private async initAssets() {
     try {
-      const loaded = await loadStageAssets((pct) => this.callbacks.onProgress?.(pct))
+      const loaded = await loadStageAssets(
+        (pct) => this.callbacks.onProgress?.(pct),
+        (key, clip) => {
+          if (this.disposed || !this.mixer) return
+          const oldAction = this.actions.get(key)
+          if (oldAction) {
+            oldAction.stop()
+            this.mixer.uncacheAction(oldAction.getClip())
+          }
+          this.clips.set(key, clip)
+          const freshAction = this.mixer.clipAction(clip)
+          this.actions.set(key, freshAction)
+          // If the user is already viewing this chapter, hot-swap smoothly onto the real Mixamo clip
+          if (this.activeChapter.clip === key && !this.oneShotActive && !this.isWalkingTransition) {
+            this.currentActionKey = ''
+            this.playClip(key, this.activeChapter.playback, false)
+          }
+        }
+      )
       if (this.disposed) return
 
       this.bones = loaded.bones
