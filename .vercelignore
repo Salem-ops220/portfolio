@@ -1,0 +1,7 @@
+node_modules
+dist
+dist-ssr
+New folder
+model.glb
+*.local
+.DS_Store

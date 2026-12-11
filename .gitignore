@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-ssr
+New folder
+model.glb
+.vercel
+*.local
+.DS_Store
